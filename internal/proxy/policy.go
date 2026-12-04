@@ -151,6 +151,12 @@ var allowlist = []leafSpec{
 		opts: join(plainFlags("clear"), []optSpec{optTarget})},
 	{path: words("session rename"), scope: scopeRow, write: true, maxPos: 1, minPos: 1,
 		opts: []optSpec{optTarget}},
+	{path: words("session info"), scope: scopeRow, write: true, maxPos: 1,
+		opts: join(plainFlags("clear", "markdown"), plainValues("hide-after"), []optSpec{optTarget})},
+	{path: words("session tint"), scope: scopeRow, write: true, maxPos: 1, minPos: 1,
+		opts: join(plainValues("on"), []optSpec{optTarget})},
+	{path: words("session collapse"), scope: scopeRow, write: true, maxPos: 0, opts: []optSpec{optTarget}},
+	{path: words("session expand"), scope: scopeRow, write: true, maxPos: 0, opts: []optSpec{optTarget}},
 	{path: words("session hud"), scope: scopeRow, write: true, maxPos: 1, minPos: 1, opts: hudOpts},
 	{path: words("session hud open"), scope: scopeRow, write: true, maxPos: 1, minPos: 1, opts: hudOpts},
 	{path: words("session hud update"), scope: scopeRow, write: true, maxPos: 1, minPos: 1, opts: hudOpts},
@@ -159,9 +165,14 @@ var allowlist = []leafSpec{
 
 	{path: words("session overlay open"), scope: scopePane, write: true, by: bySide, maxPos: 1, posCommand: true,
 		opts: join(
-			[]optSpec{{name: "html", value: true, role: roleFile}, {name: "url", value: true}},
-			plainFlags("js", "wait"), plainValues("size-percent", "width", "height", "background-color"),
-			[]optSpec{optBlock, optTarget, optPane, {name: "follow", dropped: "it would move the user's selection"}}),
+			[]optSpec{
+				{name: "html", value: true, role: roleFile}, {name: "url", value: true},
+				{name: "markdown", value: true, role: roleFile}, {name: "text", value: true, role: roleFile},
+				{name: "image", value: true, role: roleFile},
+			},
+			plainFlags("js", "wait"), plainValues("size-percent", "width", "height", "background-color", "line", "tail"),
+			[]optSpec{optBlock, optTarget, optPane, {name: "follow", dropped: "it would move the user's selection"},
+				{name: "follow-file", dropped: "the page shows a copy of the host's file, which does not grow"}}),
 		check: checkOverlayOpen},
 	{path: words("session overlay close"), scope: scopePane, write: true, by: bySide, maxPos: 0,
 		opts: []optSpec{optTarget, optPane}},
@@ -171,8 +182,8 @@ var allowlist = []leafSpec{
 		opts: join(plainValues("size-percent"), plainFlags("full"), []optSpec{optTarget})},
 
 	{path: words("session new"), maxPos: 0,
-		opts: join(plainValues("name", "cwd", "workspace"), plainFlags("no-select", "wait"),
-			[]optSpec{{name: "command", value: true, role: roleCommand}})},
+		opts: join(plainValues("name", "cwd", "workspace", "tint", "tint-on"), plainFlags("no-select", "wait"),
+			[]optSpec{{name: "command", value: true, role: roleCommand}, {name: "parent", value: true, role: roleParent}})},
 	{path: words("session close"), scope: scopeRow, write: true, maxPos: 0,
 		opts: []optSpec{{name: "target", value: true, role: roleRow, repeat: true}}},
 	{path: words("session restore"), scope: scopePane, write: true, by: byID, maxPos: 1, posCommand: true,
@@ -271,19 +282,28 @@ func hasPrefix(argv, prefix []string) bool {
 }
 
 // checkOverlayOpen requires exactly one source for the overlay and keeps
-// host pages static: a URL must be http(s), and --js is for --html pages only
-// (a host's JavaScript runs only under the page shim).
+// host pages static: a URL must be http(s), --js is for --html pages only (a
+// host's JavaScript runs only under the page shim), and --line and --tail
+// belong to --text.
 func checkOverlayOpen(args parsedArgs) error {
 	sources := 0
 	var rawURL string
-	var js bool
+	var js, html, text, textOnly bool
 	for _, opt := range args.opts {
 		switch opt.spec.name {
 		case "html":
 			sources++
+			html = true
 		case "url":
 			sources++
 			rawURL = opt.value
+		case "markdown", "image":
+			sources++
+		case "text":
+			sources++
+			text = true
+		case "line", "tail":
+			textOnly = true
 		case "js":
 			js = true
 		}
@@ -292,7 +312,10 @@ func checkOverlayOpen(args parsedArgs) error {
 		sources++
 	}
 	if sources != 1 {
-		return errors.New("give exactly one of --html, --url or a command")
+		return errors.New("give exactly one of --html, --url, --markdown, --text, --image or a command")
+	}
+	if textOnly && !text {
+		return errors.New("--line and --tail go with --text")
 	}
 	if rawURL != "" {
 		parsed, err := url.Parse(rawURL)
@@ -302,6 +325,9 @@ func checkOverlayOpen(args parsedArgs) error {
 		if js {
 			return errors.New("--js is not allowed with --url from a host (a host's JavaScript runs only in --html pages, under the page shim)")
 		}
+	}
+	if js && !html && rawURL == "" {
+		return errors.New("--js goes with --html only (a host's JavaScript runs only in --html pages, under the page shim)")
 	}
 	return nil
 }
@@ -350,6 +376,8 @@ type Target struct {
 type FileRef struct {
 	Opt   string
 	Index int
+	// Ext is the extension the host sent with the reference, "" for none.
+	Ext string
 }
 
 // Call is an authorized call, normalised: targets are full ids from the tree,
@@ -643,6 +671,7 @@ type authz struct {
 	call Call
 	// raw option values by role.
 	rows      []string
+	parent    string
 	paneID    string
 	side      string
 	stdinFlag bool
@@ -676,13 +705,15 @@ func (a *authz) run(ctx context.Context, argv []string) Decision {
 	if err := a.normalise(); err != nil {
 		return refuse("%s: %v", leaf.name(), err)
 	}
-	if leaf.scope == scopeNone {
+	if leaf.scope == scopeNone && a.parent == "" {
 		return Decision{Verdict: Allow, Call: a.call}
 	}
 	if err := a.load(ctx); err != nil {
 		return refuse("cannot read agterm state: %v", err)
 	}
 	switch leaf.scope {
+	case scopeNone:
+		return a.parentScope()
 	case scopeCaller:
 		return a.callerScope()
 	case scopePane:
@@ -711,7 +742,7 @@ func (a *authz) normalise() error {
 		}
 	}
 	for _, opt := range args.opts {
-		if opt.value == "" && (opt.spec.role == roleRow || opt.spec.role == rolePane || opt.spec.role == roleSide) {
+		if opt.value == "" && (opt.spec.role == roleRow || opt.spec.role == rolePane || opt.spec.role == roleSide || opt.spec.role == roleParent) {
 			return fmt.Errorf("--%s is empty", opt.spec.name)
 		}
 		switch opt.spec.role {
@@ -719,14 +750,19 @@ func (a *authz) normalise() error {
 			a.rows = append(a.rows, opt.value)
 		case rolePane:
 			a.paneID = opt.value
+		case roleParent:
+			a.parent = opt.value
 		case roleSide:
 			a.side = opt.value
 		case roleFile:
-			index, err := fileIndex(opt.value, len(a.hdr.Files))
+			index, ext, err := fileIndex(opt.value, len(a.hdr.Files))
+			if err == nil {
+				err = checkFileExt(opt.spec.name, ext)
+			}
 			if err != nil {
 				return fmt.Errorf("--%s: %v", opt.spec.name, err)
 			}
-			a.call.Files = append(a.call.Files, FileRef{Opt: opt.spec.name, Index: index})
+			a.call.Files = append(a.call.Files, FileRef{Opt: opt.spec.name, Index: index, Ext: ext})
 			a.call.Opts = append(a.call.Opts, Opt{Name: opt.spec.name, Value: opt.value, Role: "file"})
 		case roleCommand:
 			if strings.TrimSpace(opt.value) == "" {
@@ -770,18 +806,46 @@ func (a *authz) repeatsRows() bool {
 	return false
 }
 
-func fileIndex(value string, count int) (int, error) {
+// fileExtPattern is the extension a file reference may carry: it becomes part
+// of a temp file name, so nothing that could make it a path gets through.
+var fileExtPattern = regexp.MustCompile(`^[a-z0-9]{1,12}$`)
+
+// fileExts are the extensions each file option accepts; nil accepts any
+// valid one. --html is always written as .html.
+var fileExts = map[string][]string{
+	"markdown": {"md", "markdown"},
+	"image":    {"png", "jpg", "jpeg", "gif", "webp"},
+}
+
+// fileIndex parses a body file reference, @<i> or @<i>.<ext>.
+func fileIndex(value string, count int) (int, string, error) {
 	if !strings.HasPrefix(value, "@") {
-		return 0, fmt.Errorf("%q is not a file reference (@<i>)", value)
+		return 0, "", fmt.Errorf("%q is not a file reference (@<i>); a host on an older agr sends paths, run `agr install` for it", value)
 	}
-	index, err := strconv.Atoi(value[1:])
-	if err != nil || index < 0 || strconv.Itoa(index) != value[1:] {
-		return 0, fmt.Errorf("%q is not a file reference (@<i>)", value)
+	raw, ext, dotted := strings.Cut(value[1:], ".")
+	index, err := strconv.Atoi(raw)
+	if err != nil || index < 0 || strconv.Itoa(index) != raw {
+		return 0, "", fmt.Errorf("%q is not a file reference (@<i>)", value)
+	}
+	if dotted && !fileExtPattern.MatchString(ext) {
+		return 0, "", fmt.Errorf("%q has an invalid file extension (lowercase letters and digits, at most 12)", value)
 	}
 	if index >= count {
-		return 0, fmt.Errorf("%q names a file the request did not send", value)
+		return 0, "", fmt.Errorf("%q names a file the request did not send", value)
 	}
-	return index, nil
+	return index, ext, nil
+}
+
+// checkFileExt refuses a file whose extension does not fit its option.
+func checkFileExt(opt, ext string) error {
+	allowed, ok := fileExts[opt]
+	if !ok || slices.Contains(allowed, ext) {
+		return nil
+	}
+	if ext == "" {
+		return fmt.Errorf("the file needs one of the extensions %s", strings.Join(allowed, ", "))
+	}
+	return fmt.Errorf("a .%s file is not allowed (one of %s)", ext, strings.Join(allowed, ", "))
 }
 
 func (a *authz) load(ctx context.Context) error {
@@ -1016,6 +1080,20 @@ func (a *authz) rowScope() Decision {
 		}
 		a.call.Targets = append(a.call.Targets, target)
 	}
+	return Decision{Verdict: Allow, Call: a.call}
+}
+
+// parentScope allows a new session nested under --parent only when the
+// parent is a row the host owns whole, and names it by its full id.
+func (a *authz) parentScope() Decision {
+	row, err := a.mapRow(a.parent)
+	if err != nil {
+		return refuse("%s: --parent: %v", a.leaf.name(), strings.Replace(err.Error(), "--target", "--parent", 1))
+	}
+	if why := a.wholeRowRefusal(row); why != "" {
+		return refuse("%s: --parent: %s", a.leaf.name(), why)
+	}
+	a.call.Opts = append(a.call.Opts, Opt{Name: "parent", Value: row.ID})
 	return Decision{Verdict: Allow, Call: a.call}
 }
 

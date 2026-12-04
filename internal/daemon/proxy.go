@@ -32,6 +32,9 @@ const (
 	tempMaxAge = 24 * time.Hour
 	// tempSweepEvery is how often the sweep runs.
 	tempSweepEvery = time.Hour
+	// maxFilePages is how many markdown, text or image pages' files a host
+	// keeps; opening one more removes the oldest.
+	maxFilePages = 8
 	// prebindAttempts and prebindWait bound the wait for a new row's panes.
 	prebindAttempts = 10
 	prebindWait     = 100 * time.Millisecond
@@ -60,6 +63,10 @@ type proxyService struct {
 	refusalWindow  time.Duration
 	pagePoll       time.Duration
 	prebindWait    time.Duration
+
+	filesMu sync.Mutex
+	// files holds each host's file page directories, oldest first.
+	files map[string][]string
 }
 
 func newProxyService(d *Daemon, config Config) *proxyService {
@@ -347,7 +354,39 @@ func (h *hostCtl) run(ctx context.Context, req proxy.Request, call proxy.Call, f
 	if prepared.NewRow != nil {
 		return h.runNewRow(ctx, req, prepared, frames)
 	}
-	return h.exec(ctx, prepared, frames.Stdout(), frames.Stderr())
+	code := h.exec(ctx, prepared, frames.Stdout(), frames.Stderr())
+	if prepared.FilePage {
+		h.svc.keepFilePage(h.host, prepared.Dir, code == 0)
+	}
+	return code
+}
+
+// keepFilePage keeps a file page's directory while agterm may read the file
+// again (a theme change rebuilds the page), up to maxFilePages per host; a
+// failed open removes it at once. The 24 h sweep remains the backstop.
+func (s *proxyService) keepFilePage(host, dir string, opened bool) {
+	if dir == "" {
+		return
+	}
+	if !opened {
+		removeDir(dir)
+		return
+	}
+	s.filesMu.Lock()
+	if s.files == nil {
+		s.files = map[string][]string{}
+	}
+	dirs := append(s.files[host], dir)
+	var drop []string
+	if len(dirs) > maxFilePages {
+		drop = append(drop, dirs[:len(dirs)-maxFilePages]...)
+		dirs = append([]string(nil), dirs[len(dirs)-maxFilePages:]...)
+	}
+	s.files[host] = dirs
+	s.filesMu.Unlock()
+	for _, old := range drop {
+		removeDir(old)
+	}
 }
 
 // exec runs the prepared command. When the call's context ends first (the

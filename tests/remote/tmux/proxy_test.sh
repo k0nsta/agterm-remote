@@ -55,6 +55,22 @@ assert_not_contains "$page" "$header" 'no host path is sent'
 assert_eq 0 "$(cat "$CTL_DIR/early")" 'nothing but the header before the ack'
 assert_eq '<p>hi</p>' "$(cat "$CTL_DIR/body")" 'file bytes follow the ack'
 
+# Markdown, text and image files carry their extension; html never does.
+notes=$REMOTE_TEST_TMP/Notes.MD
+printf '# hi' > "$notes"
+printf 'x 0\n' > "$CTL_DIR/reply"
+ctl_call session overlay open --markdown "$notes"
+assert_contains '"argv":["session","overlay","open","--markdown","@0.md"]' "$(cat "$CTL_DIR/header")" 'markdown carries its extension'
+assert_eq '# hi' "$(cat "$CTL_DIR/body")" 'markdown bytes follow the ack'
+plain=$REMOTE_TEST_TMP/Makefile
+printf 'all:' > "$plain"
+ctl_call session overlay open "--text=$plain" --line 1
+assert_contains '"argv":["session","overlay","open","--text=@0","--line","1"]' "$(cat "$CTL_DIR/header")" 'a text file without an extension sends none'
+odd=$REMOTE_TEST_TMP/x.a-b
+printf 'x' > "$odd"
+ctl_call session overlay open --text "$odd"
+assert_contains '"--text","@0"]' "$(cat "$CTL_DIR/header")" 'an extension that is not alphanumeric is left off'
+
 # stdin travels only with --stdin.
 printf 'x 0\n' > "$CTL_DIR/reply"
 printf 'hello' | ctl_call session type --stdin

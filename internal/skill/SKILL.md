@@ -42,14 +42,24 @@ The command is `agtermctl session overlay open` (there is no top-level `overlay`
 - Interactive page (choice panel, form): `agtermctl session overlay open --html page.html --js --block --target "$AGTERM_SESSION_ID" --pane "$AGTERM_PANE"`.
   One self-contained file; it can only submit and close. Prints `{"outcome":"submitted","value":…}`.
 - Static HTML (report, diagram): the same `--html page.html`, without `--js --block`. Never screenshot a page to show it.
-- An image: write a one-file HTML page with the image inline (`<img src="data:image/png;base64,…" style="max-width:100%">`)
-  and open it with `--html`. Image scripts built on macOS tools such as `sips` cannot scale an image on a host.
+- A markdown file (plan, report): `--markdown notes.md`. Pictures from its folder are not shown; inline what matters.
+- A source file or log: `--text main.go --line 42`, or `--text app.log --tail 200`. The page is a copy; it does not follow the file.
+- An image (png, jpg, gif, webp): `--image shot.png`; the panel fits the picture.
 - Web page: `agtermctl session overlay open --url https://… --target "$AGTERM_SESSION_ID" --pane "$AGTERM_PANE"`. No `--js`.
 - Size: on a row whose panes are all this host's, the page floats at the user's default size, or at your
   `--size-percent` / `--width` / `--height`; `session overlay resize` changes it later. Elsewhere it fills your pane
   and a size is ignored with a warning.
-- Refused from a host: `--persistent`. `--follow` is ignored with a warning.
+- Refused from a host: `--persistent`, `--navigation`. `--follow` and `--follow-file` are ignored with a warning.
 - A page behind a login (a claude.ai artifact) opens signed out. Show its HTML with `--html` instead, or give the user the link.
+
+## Row line, tint and companions
+
+- Progress under your row: `agtermctl session info "step 3/5" --hide-after 600 --target "$AGTERM_SESSION_ID"`; refresh it
+  while you work, `--clear` when done.
+- Color your row: `agtermctl session tint teal --target "$AGTERM_SESSION_ID"` (`clear` removes it).
+- A worker nested under your row (a companion): add `--parent "$AGTERM_SESSION_ID"` to the `session new` above.
+  `agtermctl session collapse|expand --target "$AGTERM_SESSION_ID"` folds or unfolds its companions.
+  Moving rows (`session move`) is refused.
 
 ## Hand off to a local agent
 

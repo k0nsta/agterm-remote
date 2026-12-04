@@ -928,7 +928,9 @@ import socket
 import sys
 
 PREFIX = "agtermctl (via agr): "
-FILE_OPTIONS = ("--html",)
+FILE_OPTIONS = ("--html", "--markdown", "--text", "--image")
+# These pages are picked by extension, so their reference carries it.
+EXT_OPTIONS = ("--markdown", "--text", "--image")
 ACK_TIMEOUT = 5
 
 
@@ -948,6 +950,15 @@ def read_file(path):
         fail("cannot read " + path + ": " + error.strerror)
 
 
+def reference(option, path, index):
+    ref = "@" + str(index)
+    if option in EXT_OPTIONS:
+        ext = os.path.splitext(path)[1][1:].lower()
+        if ext and len(ext) <= 12 and ext.isascii() and ext.isalnum():
+            ref += "." + ext
+    return ref
+
+
 def prepare(argv):
     # File options become @<index>; the bytes travel after the ack.
     files = []
@@ -959,13 +970,13 @@ def prepare(argv):
             out.extend(argv[index:])
             break
         if arg in FILE_OPTIONS and index + 1 < len(argv):
-            out.extend([arg, "@" + str(len(files))])
+            out.extend([arg, reference(arg, argv[index + 1], len(files))])
             files.append(read_file(argv[index + 1]))
             index += 2
             continue
         name, equals, value = arg.partition("=")
         if equals and name in FILE_OPTIONS:
-            out.append(name + "=@" + str(len(files)))
+            out.append(name + "=" + reference(name, value, len(files)))
             files.append(read_file(value))
             index += 1
             continue

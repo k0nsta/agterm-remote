@@ -22,6 +22,9 @@ const (
 	roleFile
 	// roleCommand is a command line that is rewritten before it runs.
 	roleCommand
+	// roleParent is a row a new session nests under (--parent): a full id or
+	// a self marker, checked like a row-level target.
+	roleParent
 )
 
 // optSpec is one option of a leaf's schema. An option that is not in the
