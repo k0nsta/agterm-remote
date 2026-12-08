@@ -29,6 +29,7 @@ import (
 type Config struct {
 	Dirs        paths.Dirs
 	UI          UI
+	Panes       Panes
 	Remote      Remote
 	Events      EventSource
 	Rows        Rows
@@ -56,6 +57,7 @@ const defaultTeardownTimeout = 5 * time.Second
 type Daemon struct {
 	dirs        paths.Dirs
 	ui          UI
+	panes       Panes
 	remote      Remote
 	events      EventSource
 	rows        Rows
@@ -69,6 +71,8 @@ type Daemon struct {
 	stdLogOutput io.Writer
 	// teardownTimeout bounds every wait on goroutines that were told to stop.
 	teardownTimeout time.Duration
+	// paneRetry spaces reopenStuck's retries on a split agterm is still showing.
+	paneRetry time.Duration
 	// childrenDrained is closed by the ONE goroutine that waits on children
 	// for the current shutdown generation. Close retries after a timeout
 	// share it instead of each starting another children.Wait(): with several
@@ -160,6 +164,8 @@ func New(config Config) *Daemon {
 	d := &Daemon{
 		dirs:            dirs,
 		ui:              config.UI,
+		panes:           config.Panes,
+		paneRetry:       defaultPaneRetry,
 		remote:          config.Remote,
 		events:          config.Events,
 		rows:            config.Rows,

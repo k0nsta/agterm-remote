@@ -803,3 +803,26 @@ func TestCtlInWindowPinsTheFlowsCommands(t *testing.T) {
 		t.Fatalf("unscoped Workspaces() error = %v", err)
 	}
 }
+
+func TestCtlRestartPaneAndSplitVisibility(t *testing.T) {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	runner := mocks.NewMockRunner(ctrl)
+	ctl := agterm.NewCtl(testCtlPath, testCtlSock, runner, nil, nil)
+	ctx := context.Background()
+
+	gomock.InOrder(
+		runner.EXPECT().Run(gomock.Any(), testCtlPath, "session", "restart", "--target", "row-1", "--pane-id", "pane-1", "--socket", testCtlSock).Return(nil),
+		runner.EXPECT().Run(gomock.Any(), testCtlPath, "session", "split", "visibility", "on", "--target", "row-1", "--socket", testCtlSock).Return(nil),
+		runner.EXPECT().Run(gomock.Any(), testCtlPath, "session", "split", "visibility", "off", "--target", "row-1", "--socket", testCtlSock).Return(errors.New("boom")),
+	)
+	if err := ctl.RestartPane(ctx, "row-1", "pane-1"); err != nil {
+		t.Fatalf("RestartPane() = %v", err)
+	}
+	if err := ctl.SplitVisibility(ctx, "row-1", true); err != nil {
+		t.Fatalf("SplitVisibility(on) = %v", err)
+	}
+	if err := ctl.SplitVisibility(ctx, "row-1", false); err == nil {
+		t.Fatal("SplitVisibility(off) error = nil, want the runner's")
+	}
+}

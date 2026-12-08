@@ -18,6 +18,14 @@ type UI interface {
 	HudClose(ctx context.Context, row string) error
 }
 
+// Panes reads what agterm's panes run and restarts one: how the daemon
+// reopens a row whose remote session died with its host.
+type Panes interface {
+	TreeRows(ctx context.Context) ([]agterm.TreeRow, error)
+	RestartPane(ctx context.Context, row, paneID string) error
+	SplitVisibility(ctx context.Context, row string, visible bool) error
+}
+
 // Remote is the remote host functionality needed by the daemon lifecycle.
 type Remote interface {
 	Home(ctx context.Context, host string) (string, error)

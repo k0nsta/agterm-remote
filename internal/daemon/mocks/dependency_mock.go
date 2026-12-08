@@ -74,6 +74,73 @@ func (mr *MockUIMockRecorder) HudOpen(ctx, row, message any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HudOpen", reflect.TypeOf((*MockUI)(nil).HudOpen), ctx, row, message)
 }
 
+// MockPanes is a mock of Panes interface.
+type MockPanes struct {
+	ctrl     *gomock.Controller
+	recorder *MockPanesMockRecorder
+	isgomock struct{}
+}
+
+// MockPanesMockRecorder is the mock recorder for MockPanes.
+type MockPanesMockRecorder struct {
+	mock *MockPanes
+}
+
+// NewMockPanes creates a new mock instance.
+func NewMockPanes(ctrl *gomock.Controller) *MockPanes {
+	mock := &MockPanes{ctrl: ctrl}
+	mock.recorder = &MockPanesMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockPanes) EXPECT() *MockPanesMockRecorder {
+	return m.recorder
+}
+
+// RestartPane mocks base method.
+func (m *MockPanes) RestartPane(ctx context.Context, row, paneID string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RestartPane", ctx, row, paneID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RestartPane indicates an expected call of RestartPane.
+func (mr *MockPanesMockRecorder) RestartPane(ctx, row, paneID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RestartPane", reflect.TypeOf((*MockPanes)(nil).RestartPane), ctx, row, paneID)
+}
+
+// SplitVisibility mocks base method.
+func (m *MockPanes) SplitVisibility(ctx context.Context, row string, visible bool) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SplitVisibility", ctx, row, visible)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SplitVisibility indicates an expected call of SplitVisibility.
+func (mr *MockPanesMockRecorder) SplitVisibility(ctx, row, visible any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SplitVisibility", reflect.TypeOf((*MockPanes)(nil).SplitVisibility), ctx, row, visible)
+}
+
+// TreeRows mocks base method.
+func (m *MockPanes) TreeRows(ctx context.Context) ([]agterm.TreeRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "TreeRows", ctx)
+	ret0, _ := ret[0].([]agterm.TreeRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// TreeRows indicates an expected call of TreeRows.
+func (mr *MockPanesMockRecorder) TreeRows(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TreeRows", reflect.TypeOf((*MockPanes)(nil).TreeRows), ctx)
+}
+
 // MockRemote is a mock of Remote interface.
 type MockRemote struct {
 	ctrl     *gomock.Controller
