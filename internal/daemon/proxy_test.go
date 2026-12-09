@@ -754,14 +754,16 @@ func installPageAgterm(t *testing.T, env *proxyEnv) *pageAgterm {
 		joined := strings.Join(args, " ")
 		switch {
 		case strings.HasPrefix(joined, "session overlay open"):
+			// The page is listed before its url is handed to the test, so a test
+			// that removes it does so after agterm added it, never before.
+			env.ctl.setRow(t, script.row, func(row *agterm.TreeRow) {
+				row.HTMLOverlays = []agterm.HTMLOverlay{{ID: script.pageID, State: "loaded"}}
+			})
 			for _, arg := range args {
 				if url, found := strings.CutPrefix(arg, "--url="); found {
 					script.opened <- url
 				}
 			}
-			env.ctl.setRow(t, script.row, func(row *agterm.TreeRow) {
-				row.HTMLOverlays = []agterm.HTMLOverlay{{ID: script.pageID, State: "loaded"}}
-			})
 			_, _ = io.WriteString(stdout, `{"ok":true,"result":{"pageID":"`+script.pageID+`"}}`+"\n")
 		case strings.HasPrefix(joined, "session overlay close"):
 			env.ctl.setRow(t, script.row, func(row *agterm.TreeRow) { row.HTMLOverlays = nil })

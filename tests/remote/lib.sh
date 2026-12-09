@@ -49,6 +49,21 @@ run_agr() {
 	"$REMOTE_SCRIPT" "$@"
 }
 
+# settled_cwd NAME EXPECTED prints `agr cwd NAME`, asking again for up to 5 s
+# until its path is EXPECTED: a pane created a moment ago may not have entered
+# its directory yet, and Linux then reports the server's.
+settled_cwd() {
+	tries=0
+	while :; do
+		cwd_out=$(run_agr cwd "$1")
+		[ "$(printf '%s\n' "$cwd_out" | sed -n '2p')" != "$2" ] || break
+		[ "$tries" -lt 50 ] || break
+		sleep 0.1
+		tries=$((tries + 1))
+	done
+	printf '%s\n' "$cwd_out"
+}
+
 # start_ctl_server starts the fake bridge (tests/remote/fake_ctl_server.py) on
 # a short path under /tmp and points agr at it. The directory name is
 # deliberately short: a unix socket path is limited to about 100 bytes.

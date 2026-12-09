@@ -17,7 +17,7 @@ fi
 assert_eq 1 "$(tmux show-option -t '=child:' -qv @agr)" 'attach with options still marks the session owned'
 assert_eq api "$(tmux show-option -t '=child:' -qv @agr_parent)" 'attach records the parent session'
 
-output=$(run_agr cwd child)
+output=$(settled_cwd child "$work_real")
 assert_eq "agr${tab}@VERSION@" "$(printf '%s\n' "$output" | sed -n '1p')" 'cwd prints the handshake header'
 assert_eq "$work_real" "$(printf '%s\n' "$output" | sed -n '2p')" 'a new session starts in --cwd and cwd reports it'
 
@@ -38,7 +38,7 @@ hash_real=$(CDPATH= cd -- "$hash_dir" && pwd -P)
 if run_agr attach hashed --cwd "$hash_dir" </dev/null >/dev/null 2>&1; then
 	:
 fi
-assert_eq "$hash_real" "$(run_agr cwd hashed | sed -n '2p')" 'a # in --cwd is literal, not a tmux format'
+assert_eq "$hash_real" "$(settled_cwd hashed "$hash_real" | sed -n '2p')" 'a # in --cwd is literal, not a tmux format'
 
 missing=$(run_agr cwd nosuch)
 assert_eq "agr${tab}@VERSION@" "$missing" 'cwd of a missing session prints only the header and an empty line'
