@@ -79,6 +79,17 @@ func TestRewriteSessionNewWithoutCommandOrCwd(t *testing.T) {
 	}
 }
 
+func TestRewriteSessionNewCompanionKeepsItsParent(t *testing.T) {
+	t.Helper()
+	f := newFixture(t)
+	prepared := f.prepare(t, f.rewriter(t), "session", "new", "--name", "w9", "--parent", rowCaller, "--tint", "teal")
+	want := []string{"session", "new", "--name=w9", "--tint=teal", "--parent=" + rowCaller,
+		"--command=" + `'/opt/homebrew/bin/agr' 'open' 'myhost' 'w9'`}
+	if !reflect.DeepEqual(prepared.Args, want) {
+		t.Fatalf("Args = %q, want %q", prepared.Args, want)
+	}
+}
+
 func TestRewriteSessionNewNames(t *testing.T) {
 	t.Helper()
 	for _, tc := range []struct {
@@ -493,5 +504,79 @@ func TestRewriteWholeRowPageClosesTheRowOnCancel(t *testing.T) {
 	}
 	if slices.Contains(prepared.Args, "--pane=left") || !slices.Contains(prepared.Args, "--size-percent=60") {
 		t.Fatalf("Args = %q, want the whole row at 60%%", prepared.Args)
+	}
+}
+
+func TestFileNameByOption(t *testing.T) {
+	tests := []struct {
+		ref  FileRef
+		want string
+	}{
+		{FileRef{Opt: "html", Index: 0}, "0.html"},
+		{FileRef{Opt: "html", Index: 1, Ext: "htm"}, "1.html"},
+		{FileRef{Opt: "markdown", Index: 2, Ext: "md"}, "2.md"},
+		{FileRef{Opt: "image", Index: 0, Ext: "jpeg"}, "0.jpeg"},
+		{FileRef{Opt: "text", Index: 0, Ext: "go"}, "0.go"},
+		{FileRef{Opt: "text", Index: 3}, "3.txt"},
+	}
+	for _, tt := range tests {
+		if got := fileName(tt.ref); got != tt.want {
+			t.Errorf("fileName(%+v) = %q, want %q", tt.ref, got, tt.want)
+		}
+	}
+}
+
+func TestRewriteHTMLWithAnExtensionStaysHTML(t *testing.T) {
+	t.Helper()
+	f := newFixture(t)
+	prepared := f.prepare(t, f.rewriter(t), "session", "overlay", "open", "--html", "@0.htm")
+	if prepared.Page == nil || prepared.Page.File != filepath.Join(prepared.Dir, "0.html") {
+		t.Fatalf("Page = %+v, want 0.html in %q for the shim", prepared.Page, prepared.Dir)
+	}
+}
+
+func TestRewriteFilePagePassesTheTempFile(t *testing.T) {
+	t.Helper()
+	f := newFixture(t)
+	prepared := f.prepare(t, f.rewriter(t), "session", "overlay", "open", "--markdown", "@0.md")
+	if prepared.Page != nil || !prepared.FilePage || prepared.Dir == "" {
+		t.Fatalf("Page = %+v, FilePage = %v, Dir = %q, want a file page without the shim", prepared.Page, prepared.FilePage, prepared.Dir)
+	}
+	file := filepath.Join(prepared.Dir, "0.md")
+	want := []string{"session", "overlay", "open", "--target=" + rowCaller, "--markdown=" + file}
+	if !reflect.DeepEqual(prepared.Args, want) {
+		t.Fatalf("Args = %q, want %q", prepared.Args, want)
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "<html><body>hi</body></html>" {
+		t.Fatalf("file = %q, %v, want the body", data, err)
+	}
+}
+
+func TestRewriteImageGetsNoDefaultSize(t *testing.T) {
+	t.Helper()
+	f := newFixture(t)
+	r := f.rewriter(t)
+	r.PageSize = func() int { return 70 }
+	prepared := f.prepare(t, r, "session", "overlay", "open", "--image", "@0.png")
+	for _, arg := range prepared.Args {
+		if strings.HasPrefix(arg, "--size-percent") {
+			t.Fatalf("Args = %q, want no default size for an image", prepared.Args)
+		}
+	}
+	prepared = f.prepare(t, r, "session", "overlay", "open", "--text", "@0")
+	if !slices.Contains(prepared.Args, "--size-percent=70") {
+		t.Fatalf("Args = %q, want the default size for a text page", prepared.Args)
+	}
+}
+
+func TestRewriteDropsFollowFileWithAWarning(t *testing.T) {
+	t.Helper()
+	f := newFixture(t)
+	prepared := f.prepare(t, f.rewriter(t), "session", "overlay", "open", "--text", "@0.log", "--follow-file")
+	if slices.ContainsFunc(prepared.Args, func(arg string) bool { return strings.HasPrefix(arg, "--follow-file") }) {
+		t.Fatalf("Args = %q, want --follow-file dropped", prepared.Args)
+	}
+	if len(prepared.Warnings) == 0 || !strings.Contains(prepared.Warnings[0], "follow-file") {
+		t.Fatalf("Warnings = %q, want the follow-file note", prepared.Warnings)
 	}
 }

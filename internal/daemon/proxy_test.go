@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -992,5 +993,39 @@ func TestDaemonWithoutProxyConfigHasNoProxyService(t *testing.T) {
 	daemon := New(Config{Dirs: pathstest.Dirs(t), Logger: log.New(io.Discard, "", 0)})
 	if daemon.proxy != nil {
 		t.Fatal("proxy service exists without its dependencies")
+	}
+}
+
+func TestKeepFilePageCapsEachHost(t *testing.T) {
+	root := t.TempDir()
+	makeDir := func(t *testing.T, name string) string {
+		t.Helper()
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	s := &proxyService{}
+	var dirs []string
+	for i := 0; i <= maxFilePages; i++ {
+		dir := makeDir(t, fmt.Sprintf("a%d", i))
+		dirs = append(dirs, dir)
+		s.keepFilePage("myhost", dir, true)
+	}
+	other := makeDir(t, "b0")
+	s.keepFilePage("otherhost", other, true)
+	if _, err := os.Stat(dirs[0]); !os.IsNotExist(err) {
+		t.Fatalf("oldest dir kept past the cap: %v", err)
+	}
+	for _, dir := range append(dirs[1:], other) {
+		if _, err := os.Stat(dir); err != nil {
+			t.Fatalf("dir %s removed: %v", dir, err)
+		}
+	}
+	failed := makeDir(t, "f")
+	s.keepFilePage("myhost", failed, false)
+	if _, err := os.Stat(failed); !os.IsNotExist(err) {
+		t.Fatalf("a failed page kept its dir: %v", err)
 	}
 }

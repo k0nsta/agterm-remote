@@ -98,10 +98,9 @@ shows the rendered page. Today the call is refused.
   `<i>.html`, as today), `--markdown` `md|markdown`, `--image` `png|jpg|jpeg|gif|webp`, `--text` any (the host sends
   none for a name without one; the daemon then writes `.txt`). `--markdown /path` from an older host fails
   `fileIndex` with "run `agr install <host>`".
-- **Temp lifetime:** a non-html page's dir is kept while the overlay it opened is in its slot, watched like a shim
-  page (tree poll), and removed when it closes or is replaced; the 24 h sweep stays as the backstop. Per host, at
-  most 8 such dirs live; opening a ninth removes the oldest. A swept page keeps what agterm already rendered; a
-  rebuild after that shows agterm's missing-file state.
+- **Temp lifetime:** a non-html page's dir is kept per host, at most 8; opening a ninth removes the oldest, and a
+  failed open removes its dir at once. The 24 h sweep stays as the backstop. A removed page keeps what agterm already
+  rendered; a rebuild after that shows agterm's missing-file state.
 - **Overlay check:** exactly one of a command, `--html`, `--url`, `--image`, `--markdown`, `--text`; `--line` and
   `--tail` only with `--text`; `--follow-file` dropped with a warning (the page shows a copy); `--navigation` stays
   refused; `--js` only with `--html` (as today). `sizePage` skips `--image`, so agterm fits the picture.
@@ -160,32 +159,32 @@ shows the rendered page. Today the call is refused.
 **Files:**
 - Modify: `internal/proxy/policy.go`, `internal/proxy/policy_test.go`
 
-- [ ] `session info` (`clear`, `markdown`, `hide-after`, `--target`), `session tint` (`on`, `--target`); `scopeRow`,
+- [x] `session info` (`clear`, `markdown`, `hide-after`, `--target`), `session tint` (`on`, `--target`); `scopeRow`,
       write
-- [ ] tests: own row allowed, a local row refused, a split row with one local pane refused, positional limits
-- [ ] `make test lint` green
+- [x] tests: own row allowed, a local row refused, a split row with one local pane refused, positional limits
+- [x] `make test lint` green
 
 ### Task 4 (PR B): companions
 
 **Files:**
 - Modify: `internal/proxy/policy.go`, `internal/proxy/argv.go`, `internal/proxy/rewrite.go`, tests beside each
 
-- [ ] `session new`: `--parent` (new role, not `roleRow`), `--tint`, `--tint-on`
-- [ ] after `load`: `mapRow(parent)`, `wholeRowRefusal == ""`; the call stays `scopeNone` otherwise
-- [ ] `rewriteNew` emits `--parent=<full row id>`
-- [ ] tests: own row and another owned row allowed, a local row refused, a prefix refused, rendered `--parent=`
-- [ ] `make test lint` green
+- [x] `session new`: `--parent` (new role `roleParent`), `--tint`, `--tint-on`
+- [x] after `load`: `mapRow(parent)`, `wholeRowRefusal == ""`; the call stays `scopeNone` otherwise
+- [x] `rewriteNew` emits `--parent=<full row id>`
+- [x] tests: own row and another owned row allowed, a local row refused, a prefix refused, rendered `--parent=`
+- [x] `make test lint` green
 
 ### Task 5 (PR B): body file extensions
 
 **Files:**
 - Modify: `internal/remotescript/agr.sh`, `internal/proxy/policy.go`, `internal/proxy/rewrite.go`, tests beside each
 
-- [ ] `fileIndex` parses an optional ext with the daemon's own check; `FileRef.Ext`
-- [ ] `writeFiles` names `<i>.<ext>` (html always `<i>.html`, text without ext `<i>.txt`)
-- [ ] host `ctl`: `@<i>.<ext>` for the new options only
-- [ ] tests: `@0./x`, `@0.A`, a 13-char ext refused; `--html foo.htm` and `--html` without ext still go to the shim
-- [ ] `make test lint` green
+- [x] `fileIndex` parses an optional ext with the daemon's own check; `FileRef.Ext`
+- [x] `writeFiles` names `<i>.<ext>` (html always `<i>.html`, text without ext `<i>.txt`)
+- [x] host `ctl`: `@<i>.<ext>` for the new options only
+- [x] tests: `@0./x`, `@0.A`, a 13-char ext refused; `--html foo.htm` and `--html` without ext still go to the shim
+- [x] `make test lint` green
 
 ### Task 6 (PR B): markdown, text and image pages
 
@@ -193,23 +192,25 @@ shows the rendered page. Today the call is refused.
 - Modify: `internal/remotescript/agr.sh`, `internal/proxy/policy.go`, `internal/proxy/rewrite.go`,
   `internal/daemon/proxy.go`, `tests/remote/tmux/proxy_test.sh`, Go tests beside each
 
-- [ ] host `FILE_OPTIONS` += `--markdown`, `--text`, `--image`
-- [ ] leaf options and `checkOverlayOpen` as in Technical Details; per-option ext check
-- [ ] non-html file calls bypass `rewriteHTML` and pass the temp path; `sizePage` skips `--image`
-- [ ] the daemon keeps the dir while the overlay is in its slot, removes it after; per-host cap of 8
-- [ ] tests: each kind written with its ext; a `.exe` image refused; two sources refused; `--line` without `--text`
+- [x] host `FILE_OPTIONS` += `--markdown`, `--text`, `--image`
+- [x] leaf options and `checkOverlayOpen` as in Technical Details; per-option ext check
+- [x] non-html file calls bypass `rewriteHTML` and pass the temp path; `sizePage` skips `--image`
+- [x] ⚠️ changed: the daemon keeps each host's last 8 file page dirs (oldest removed, a failed open removes its
+      dir at once) instead of watching the overlay's slot; the 24 h sweep stays. Watching the slot needs a tree
+      poll per open page for a few KiB of disk (`keepFilePage`, `internal/daemon/proxy.go`)
+- [x] tests: each kind written with its ext; a `.exe` image refused; two sources refused; `--line` without `--text`
       refused; dir removed on close and at the cap; the shell test ships `@0.md`
-- [ ] `make test lint` green
+- [x] `make test lint` green
 
 ### Task 7 (PR B): docs
 
 **Files:**
 - Modify: `README.md`, `internal/skill/SKILL.md`
 
-- [ ] README "Remote agterm control": the new verbs and their limits (own rows only, one file per page)
-- [ ] skill: `session info` for progress, `session tint`, companions, `--markdown`/`--text`/`--image`
-- [ ] review README, the skill and `CLAUDE.md` (untracked in the main checkout) for stale statements
-- [ ] `make check` green
+- [x] README "Remote agterm control": the new verbs and their limits (own rows only, one file per page)
+- [x] skill: `session info` for progress, `session tint`, companions, `--markdown`/`--text`/`--image`
+- [x] review README, the skill and `CLAUDE.md` (untracked in the main checkout) for stale statements
+- [x] `make check` green
 
 ## Acceptance Criteria
 

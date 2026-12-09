@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,6 +69,9 @@ type Prepared struct {
 	Warnings []string
 	// NewRow is set for `session new`.
 	NewRow *NewRow
+	// FilePage is set for a markdown, text or image page whose file is in
+	// Dir: the daemon keeps Dir while the page may still read it.
+	FilePage bool
 	// Page is set for `session overlay open --html`: Args then lacks the
 	// page, --js and --block, which the daemon supplies.
 	Page *Page
@@ -107,7 +111,10 @@ func (r *Rewriter) rewrite(ctx context.Context, req Request, call Call) (Prepare
 		if err != nil {
 			return prepared, err
 		}
-		return r.rewriteHTML(prepared, call, files), nil
+		if call.Files[0].Opt == "html" {
+			return r.rewriteHTML(prepared, call, files), nil
+		}
+		return r.rewriteFilePage(prepared, call, files), nil
 	}
 	switch call.Leaf {
 	case "session new":
@@ -123,7 +130,8 @@ func (r *Rewriter) rewrite(ctx context.Context, req Request, call Call) (Prepare
 
 // sizePage decides the size of a host's page. agterm draws a pane overlay
 // full, always, so a size needs the whole row: the page then covers the row,
-// at the caller's size or else the user's default.
+// at the caller's size or else the user's default. An image gets no default:
+// agterm fits its panel to the picture.
 func (r *Rewriter) sizePage(call Call) (Call, string) {
 	page := len(call.Files) > 0 || hasOpt(call.Opts, "url")
 	if call.Leaf != "session overlay open" || !page || len(call.Targets) != 1 {
@@ -137,7 +145,7 @@ func (r *Rewriter) sizePage(call Call) (Call, string) {
 		call.Opts = withoutOpts(call.Opts, "size-percent", "width", "height")
 		return call, "size ignored: a pane overlay is always full, and this row has a pane the host does not own"
 	}
-	if !sized {
+	if !sized && !hasOpt(call.Opts, "image") {
 		size := 0
 		if r.PageSize != nil {
 			size = r.PageSize()
@@ -183,8 +191,9 @@ func overlayClose(target Target) []string {
 	return args
 }
 
-// writeFiles puts the body files in a fresh 0700 directory as <i>.html, 0600.
-// A file keeps its body index in its name, so a reload finds the same page.
+// writeFiles puts the body files in a fresh 0700 directory, 0600, named by
+// fileName. A file keeps its body index in its name, so a reload finds the
+// same page.
 func (r *Rewriter) writeFiles(req Request, call Call) (dir string, files map[int]string, err error) {
 	if err := os.MkdirAll(r.Root, 0o700); err != nil {
 		return "", nil, fmt.Errorf("create temp directory: %w", err)
@@ -198,13 +207,27 @@ func (r *Rewriter) writeFiles(req Request, call Call) (dir string, files map[int
 		if ref.Index < 0 || ref.Index >= len(req.Files) {
 			return dir, nil, fmt.Errorf("file @%d was not sent", ref.Index)
 		}
-		name := fmt.Sprintf("%s/%d.html", dir, ref.Index)
+		name := filepath.Join(dir, fileName(ref))
 		if err := os.WriteFile(name, req.Files[ref.Index], 0o600); err != nil {
 			return dir, nil, fmt.Errorf("write temp file: %w", err)
 		}
 		files[ref.Index] = name
 	}
 	return dir, files, nil
+}
+
+// fileName is a body file's name in its temp directory: <i>.html for --html
+// whatever the host named it, <i>.txt for a text file without an extension,
+// else <i>.<ext>, which tells agterm the page kind and the highlighting.
+func fileName(ref FileRef) string {
+	ext := ref.Ext
+	switch {
+	case ref.Opt == "html":
+		ext = "html"
+	case ext == "":
+		ext = "txt"
+	}
+	return fmt.Sprintf("%d.%s", ref.Index, ext)
 }
 
 // rewriteHTML hands a body file to the page shim: the option that carried it,
@@ -220,6 +243,24 @@ func (r *Rewriter) rewriteHTML(prepared Prepared, call Call, files map[int]strin
 	}
 	opts = withoutOpts(opts, "js", "block")
 	prepared.Args = call.render(opts, call.Pos)
+	return prepared
+}
+
+// rewriteFilePage hands a markdown, text or image page to agterm as the temp
+// file itself: agterm runs no script on these pages, so they need no shim.
+// The directory stays until the daemon lets it go.
+func (r *Rewriter) rewriteFilePage(prepared Prepared, call Call, files map[int]string) Prepared {
+	opts := make([]Opt, 0, len(call.Opts))
+	for _, opt := range call.Opts {
+		for _, ref := range call.Files {
+			if opt.Name == ref.Opt {
+				opt.Value = files[ref.Index]
+			}
+		}
+		opts = append(opts, opt)
+	}
+	prepared.Args = call.render(opts, call.Pos)
+	prepared.FilePage = true
 	return prepared
 }
 

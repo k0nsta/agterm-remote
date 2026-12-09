@@ -275,8 +275,15 @@ agtermctl session overlay open --html /tmp/panel.html --js --block
 ```
 
 - **Works unchanged**: HTML panels that submit or close, `session text` / `type`
-  between rows, `notify`, `session status`, `session new` (the new row runs on
-  the same host).
+  between rows, `notify`, `session status`, `session info` (the line under the
+  row), `session tint`, `session new` (the new row runs on the same host;
+  `--parent` nests it as a companion under a row the host owns), and
+  `session collapse` / `expand` on such a row.
+- **Files from the host**: `--markdown`, `--text` (with `--line`, `--tail`) and
+  `--image` show a file from the host as an agterm page. The file is copied to
+  the Mac, so a markdown page shows no pictures from its folder and a log page
+  does not follow the file (`--follow-file` is ignored with a warning). The Mac
+  keeps the last 8 copies per host, and none longer than a day.
 - **Allowlist**: only listed commands and options work. Everything else is
   refused with the reason (`pick`, `ask`, `workspace`, `session paste`,
   `session scratch --command`, `--url … --persistent`, …).
@@ -284,7 +291,7 @@ agtermctl session overlay open --html /tmp/panel.html --js --block
   that pass it by default still work; the user's selection never moves.
 - **Full ids only**: `--target` and `--pane-id` take full ids from
   `agtermctl tree --json`. Prefixes and `active` are refused.
-- **One-file pages**: an HTML page must be a single self-contained file.
+- **One-file pages**: an HTML or markdown page must be a single self-contained file.
 - **Page size**: a page covers the caller's pane, full size. On a row whose
   panes are all the host's it floats instead, at the size the caller gives or
   your default: `agr setup --page-size 70` (stored in

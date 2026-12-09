@@ -217,6 +217,13 @@ func TestAuthorizeAllowedLeaves(t *testing.T) {
 		{"context", "session context working", fmt.Sprintf("session context --target=%s working", rowCaller)},
 		{"context clear", "session context --clear", fmt.Sprintf("session context --target=%s --clear", rowCaller)},
 		{"rename", "session rename tidy", fmt.Sprintf("session rename --target=%s tidy", rowCaller)},
+		{"info", "session info building --hide-after 30", fmt.Sprintf("session info --target=%s --hide-after=30 building", rowCaller)},
+		{"info markdown", "session info **3** --markdown", fmt.Sprintf("session info --target=%s --markdown **3**", rowCaller)},
+		{"info clear", "session info --clear", fmt.Sprintf("session info --target=%s --clear", rowCaller)},
+		{"tint", "session tint teal --on name", fmt.Sprintf("session tint --target=%s --on=name teal", rowCaller)},
+		{"tint sibling", "session tint clear --target " + rowSib, fmt.Sprintf("session tint --target=%s clear", rowSib)},
+		{"collapse", "session collapse", fmt.Sprintf("session collapse --target=%s", rowCaller)},
+		{"expand sibling", "session expand --target " + rowSib, fmt.Sprintf("session expand --target=%s", rowSib)},
 		{"hud", "session hud building --hide-after 5", fmt.Sprintf("session hud --target=%s --hide-after=5 building", rowCaller)},
 		{"hud open", "session hud open building", fmt.Sprintf("session hud open --target=%s building", rowCaller)},
 		{"hud update", "session hud update done --sticky", fmt.Sprintf("session hud update --target=%s --sticky done", rowCaller)},
@@ -224,6 +231,12 @@ func TestAuthorizeAllowedLeaves(t *testing.T) {
 		{"overlay open html", "session overlay open --html @0 --js --block --size-percent 70",
 			fmt.Sprintf("session overlay open --target=%s --html=@0 --js --block --size-percent=70", rowCaller)},
 		{"overlay open html, = form", "session overlay open --html=@0", fmt.Sprintf("session overlay open --target=%s --html=@0", rowCaller)},
+		{"overlay open markdown", "session overlay open --markdown @0.md", fmt.Sprintf("session overlay open --target=%s --markdown=@0.md", rowCaller)},
+		{"overlay open text at a line", "session overlay open --text @0.go --line 42 --tail 100",
+			fmt.Sprintf("session overlay open --target=%s --text=@0.go --line=42 --tail=100", rowCaller)},
+		{"overlay open text without extension", "session overlay open --text @0", fmt.Sprintf("session overlay open --target=%s --text=@0", rowCaller)},
+		{"overlay open image", "session overlay open --image @0.png", fmt.Sprintf("session overlay open --target=%s --image=@0.png", rowCaller)},
+		{"overlay open html with an extension", "session overlay open --html @0.htm", fmt.Sprintf("session overlay open --target=%s --html=@0.htm", rowCaller)},
 		{"overlay open command", "session overlay open htop --wait", fmt.Sprintf("session overlay open --target=%s --wait htop", rowCaller)},
 		{"overlay open command after --", "session overlay open -- top",
 			fmt.Sprintf("session overlay open --target=%s top", rowCaller)},
@@ -235,6 +248,10 @@ func TestAuthorizeAllowedLeaves(t *testing.T) {
 		{"overlay resize full", "session overlay resize --full", fmt.Sprintf("session overlay resize --target=%s --full", rowCaller)},
 		{"new", "session new --name job --cwd /srv --command=make --no-select --wait --workspace dev",
 			"session new --name=job --cwd=/srv --command=make --no-select --wait --workspace=dev"},
+		{"new tinted", "session new --name job --tint teal --tint-on name", "session new --name=job --tint=teal --tint-on=name"},
+		{"new companion of own row", "session new --name job --parent " + rowCaller,
+			fmt.Sprintf("session new --name=job --parent=%s", rowCaller)},
+		{"new companion of an owned sibling", "session new --parent=" + rowSib, fmt.Sprintf("session new --parent=%s", rowSib)},
 		{"close", fmt.Sprintf("session close --target %s --target=%s", rowCaller, rowSib),
 			fmt.Sprintf("session close --target=%s --target=%s", rowCaller, rowSib)},
 		{"close self", "session close", fmt.Sprintf("session close --target=%s", rowCaller)},
@@ -342,12 +359,29 @@ func TestAuthorizeRefusedLeavesAndOptions(t *testing.T) {
 		{"html not a reference", "session overlay open --html /etc/passwd", "not a file reference"},
 		{"html missing index", "session overlay open --html @3", "did not send"},
 		{"html leading zero", "session overlay open --html @01", "not a file reference"},
+		{"markdown and html", "session overlay open --markdown @0.md --html @0", "exactly one"},
+		{"markdown with a command", "session overlay open --markdown @0.md top", "exactly one"},
+		{"markdown as txt", "session overlay open --markdown @0.txt", "not allowed"},
+		{"image as exe", "session overlay open --image @0.exe", "not allowed"},
+		{"image without extension", "session overlay open --image @0", "needs one of"},
+		{"line without text", "session overlay open --markdown @0.md --line 3", "go with --text"},
+		{"js with markdown", "session overlay open --markdown @0.md --js", "--js goes with --html only"},
+		{"js with a command", "session overlay open htop --js", "--js goes with --html only"},
+		{"markdown navigation", "session overlay open --markdown @0.md --navigation", "navigation"},
+		{"html extension with a path", "session overlay open --html @0./x", "invalid file extension"},
+		{"html extension with a dot dot", "session overlay open --html @0../x", "invalid file extension"},
+		{"html uppercase extension", "session overlay open --html @0.HTM", "invalid file extension"},
+		{"html empty extension", "session overlay open --html @0.", "invalid file extension"},
+		{"html long extension", "session overlay open --html @0.abcdefghijklm", "invalid file extension"},
+		{"html path from an old host", "session overlay open --html /tmp/a.html", "run `agr install`"},
 		{"empty command", "session new --command=", "is empty"},
 		{"empty target", "session text --target=", "--target is empty"},
 		{"status bad state", "session status loud", "not allowed"},
 		{"split visibility bad arg", "session split visibility toggle", "not allowed"},
 		{"notify without body", "notify", "needs 1 argument"},
 		{"too many positionals", "session rename a b", "at most 1"},
+		{"tint without a color", "session tint", "needs 1 argument"},
+		{"info with an unknown option", "session info x --window-title y", "not allowed"},
 		{"target twice", fmt.Sprintf("session text --target %s --target %s", rowCaller, rowSib), "more than once"},
 	}
 	for _, tt := range tests {
@@ -384,6 +418,19 @@ func TestAuthorizeTargets(t *testing.T) {
 		{"rename a row with an unowned split", []string{"session", "rename", "x", "--target", rowMixed}, "every pane of the row"},
 		{"resize a row with one owned and one local pane", []string{"session", "overlay", "resize", "--full", "--target", rowMixed}, "every pane of the row"},
 		{"hud on a mixed row", []string{"session", "hud", "hi", "--target", rowMixed}, "every pane of the row"},
+		{"companion of a local row", []string{"session", "new", "--parent", rowAgent}, "--parent: row " + rowAgent},
+		{"companion of a mixed row", []string{"session", "new", "--parent", rowMixed}, "every pane of the row"},
+		{"companion of a detached row", []string{"session", "new", "--parent", rowDetached}, "not attached"},
+		{"companion of another host's row", []string{"session", "new", "--parent", rowOther}, "--parent"},
+		{"companion by prefix", []string{"session", "new", "--parent", rowSib[:8]}, "--parent must be a full row id"},
+		{"companion of active", []string{"session", "new", "--parent", "active"}, "--parent must be a full row id"},
+		{"empty parent", []string{"session", "new", "--parent="}, "--parent is empty"},
+		{"info on a local row", []string{"session", "info", "hi", "--target", rowAgent}, "not bound to " + testHost},
+		{"info on a mixed row", []string{"session", "info", "hi", "--target", rowMixed}, "every pane of the row"},
+		{"tint a local row", []string{"session", "tint", "red", "--target", rowAgent}, "not bound to " + testHost},
+		{"collapse a local row", []string{"session", "collapse", "--target", rowAgent}, "not bound to " + testHost},
+		{"expand a mixed row", []string{"session", "expand", "--target", rowMixed}, "every pane of the row"},
+		{"tint a detached row", []string{"session", "tint", "red", "--target", rowDetached}, "not attached"},
 		{"notify another row", []string{"notify", "hi", "--target", rowSib}, "caller's own row"},
 		{"pane and side disagree", []string{"session", "status", "idle", "--pane", "right", "--pane-id", paneCaller}, "has no right pane"},
 		{"status pane of another row", []string{"session", "status", "idle", "--pane-id", paneSib}, "is not in row"},
@@ -947,5 +994,36 @@ func TestAuthorizeWholeRowSkipsASplitHiddenAcrossARestart(t *testing.T) {
 	wantAllow(t, got)
 	if got.Call.Targets[0].WholeRow {
 		t.Fatal("a shown pane without an id must still count")
+	}
+}
+
+func TestCheckFileExt(t *testing.T) {
+	tests := []struct {
+		opt, ext string
+		want     string
+	}{
+		{"html", "", ""},
+		{"html", "htm", ""},
+		{"text", "", ""},
+		{"text", "go", ""},
+		{"markdown", "md", ""},
+		{"markdown", "markdown", ""},
+		{"markdown", "txt", "not allowed"},
+		{"markdown", "", "needs one of"},
+		{"image", "png", ""},
+		{"image", "webp", ""},
+		{"image", "exe", "not allowed"},
+		{"image", "svg", "not allowed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.opt+"."+tt.ext, func(t *testing.T) {
+			err := checkFileExt(tt.opt, tt.ext)
+			switch {
+			case tt.want == "" && err != nil:
+				t.Fatalf("checkFileExt(%q, %q) = %v, want nil", tt.opt, tt.ext, err)
+			case tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)):
+				t.Fatalf("checkFileExt(%q, %q) = %v, want %q", tt.opt, tt.ext, err, tt.want)
+			}
+		})
 	}
 }
