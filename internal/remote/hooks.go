@@ -2,10 +2,11 @@ package remote
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/k0nsta/agterm-remote/internal/pkg/orderedjson"
 )
 
 const (
@@ -20,28 +21,37 @@ const skillWriteScript = `d="$HOME/.claude/skills/agr"; t="$d/SKILL.md"; if [ -e
 
 const agrHookPath = "$HOME/.local/bin/agr"
 
-// MergeHooks adds or repairs the four Claude Code hooks while preserving
-// unrelated settings and hooks. It performs no I/O; callers can refuse a
-// malformed result before issuing the remote write command.
+// agrHookCommand is the hook line for `agr ARGS`. It exits 0 where the host
+// script is not installed: ~/.claude is often synced between machines, and a
+// Mac or a host without agr must not report a failing hook on every prompt.
+func agrHookCommand(args string) string {
+	return `[ -x "` + agrHookPath + `" ] || exit 0; "` + agrHookPath + `" ` + args
+}
+
+// MergeHooks adds or repairs agr's Claude Code hooks while preserving
+// unrelated settings and hooks, and the file's key order. It performs no I/O;
+// callers can refuse a malformed result before issuing the remote write
+// command.
 func MergeHooks(existing []byte) (merged []byte, changed bool, err error) {
 	if len(bytes.TrimSpace(existing)) == 0 {
 		existing = []byte("{}")
 	}
 
-	var config map[string]any
-	if err := json.Unmarshal(existing, &config); err != nil {
+	decoded, err := orderedjson.Decode(existing)
+	if err != nil {
 		return nil, false, fmt.Errorf("decode Claude Code settings: %w", err)
 	}
-	if config == nil {
+	config, ok := decoded.(*orderedjson.Object)
+	if !ok {
 		return nil, false, errors.New("claude code settings root must be an object")
 	}
 
-	hooks, ok := config["hooks"]
+	hooks, ok := config.Get("hooks")
 	if !ok || hooks == nil {
-		hooks = map[string]any{}
-		config["hooks"] = hooks
+		hooks = orderedjson.NewObject()
+		config.Set("hooks", hooks)
 	}
-	hookConfig, ok := hooks.(map[string]any)
+	hookConfig, ok := hooks.(*orderedjson.Object)
 	if !ok {
 		return nil, false, errors.New("claude code settings hooks must be an object")
 	}
@@ -51,46 +61,34 @@ func MergeHooks(existing []byte) (merged []byte, changed bool, err error) {
 		state string
 		args  string
 	}{
-		{event: "UserPromptSubmit", state: "active", args: " --blink"},
-		{event: "PostToolUse", state: "active", args: " --blink"},
-		{event: "Notification", state: "blocked"},
-		{event: "Stop", state: "completed", args: " --auto-reset"},
+		{event: "UserPromptSubmit", state: "active", args: "status active --blink"},
+		{event: "PostToolUse", state: "active", args: "status active --blink"},
+		{event: "Notification", state: "blocked", args: "status blocked"},
+		{event: "Stop", state: "completed", args: "status completed --auto-reset"},
 		// SessionStart and SessionEnd tell the host when the agent runs, so a
 		// session recreated after a reboot resumes it, and only while it ran.
-		{event: "SessionStart", state: "agent-start"},
-		{event: "SessionEnd", state: "agent-end"},
+		{event: "SessionStart", state: "agent-start", args: "agent start"},
+		{event: "SessionEnd", state: "agent-end", args: "agent end"},
 	} {
-		wantCommand := agrHookPath + " status " + wanted.state + wanted.args
-		switch wanted.state {
-		case "agent-start":
-			wantCommand = agrHookPath + " agent start"
-		case "agent-end":
-			wantCommand = agrHookPath + " agent end"
-		}
 		var didChange bool
-		didChange, err = mergeHookEvent(hookConfig, wanted.event, wanted.state, wantCommand)
+		didChange, err = mergeHookEvent(hookConfig, wanted.event, wanted.state, agrHookCommand(wanted.args))
 		if err != nil {
 			return nil, false, err
 		}
 		changed = changed || didChange
 	}
 
-	encoded, err := json.Marshal(config)
+	formatted, err := orderedjson.MarshalIndent(config, "", "  ")
 	if err != nil {
 		return nil, false, fmt.Errorf("encode Claude Code settings: %w", err)
 	}
-	var formatted bytes.Buffer
-	if err := json.Indent(&formatted, encoded, "", "  "); err != nil {
-		return nil, false, fmt.Errorf("indent Claude Code settings: %w", err)
-	}
-	formatted.WriteByte('\n')
-	return formatted.Bytes(), changed, nil
+	return append(formatted, '\n'), changed, nil
 }
 
-func mergeHookEvent(config map[string]any, event, state, wantCommand string) (bool, error) {
-	value, exists := config[event]
+func mergeHookEvent(config *orderedjson.Object, event, state, wantCommand string) (bool, error) {
+	value, exists := config.Get(event)
 	if !exists || value == nil {
-		config[event] = []any{canonicalHookEntry(event, wantCommand)}
+		config.Set(event, []any{canonicalHookEntry(event, wantCommand)})
 		return true, nil
 	}
 	bucket, ok := value.([]any)
@@ -101,83 +99,94 @@ func mergeHookEvent(config map[string]any, event, state, wantCommand string) (bo
 	found := false
 	changed := false
 	for _, entryValue := range bucket {
-		entry, ok := entryValue.(map[string]any)
+		entry, ok := entryValue.(*orderedjson.Object)
 		if !ok {
 			continue
 		}
-		hookValues, ok := entry["hooks"].([]any)
+		hooksValue, _ := entry.Get("hooks")
+		hookValues, ok := hooksValue.([]any)
 		if !ok {
 			continue
 		}
 		for _, hookValue := range hookValues {
-			hook, ok := hookValue.(map[string]any)
+			hook, ok := hookValue.(*orderedjson.Object)
 			if !ok {
 				continue
 			}
-			command, ok := hook["command"].(string)
-			if !ok || agrHookState(command) != state {
+			commandValue, _ := hook.Get("command")
+			command, ok := commandValue.(string)
+			if !ok {
+				continue
+			}
+			hookState, direct := agrHookState(command)
+			if hookState != state {
 				continue
 			}
 			found = true
 			if event == "Notification" {
-				if matcher, ok := entry["matcher"].(string); !ok || matcher != "permission_prompt" {
-					entry["matcher"] = "permission_prompt"
+				if matcher, _ := entry.Get("matcher"); matcher != "permission_prompt" {
+					entry.Set("matcher", "permission_prompt")
 					changed = true
 				}
 			}
-			if command != wantCommand {
-				hook["command"] = wantCommand
+			// A wrapper of the user's own (a script that runs agr) does the
+			// job already; only a direct agr call is brought to the current line.
+			if direct && command != wantCommand {
+				hook.Set("command", wantCommand)
 				changed = true
 			}
 		}
 	}
 	if !found {
-		bucket = append(bucket, canonicalHookEntry(event, wantCommand))
-		config[event] = bucket
+		config.Set(event, append(bucket, canonicalHookEntry(event, wantCommand)))
 		changed = true
 	}
 	return changed, nil
 }
 
-func canonicalHookEntry(event, command string) map[string]any {
-	entry := map[string]any{
-		"hooks": []any{map[string]any{
-			"type":    "command",
-			"command": command,
-		}},
-	}
+func canonicalHookEntry(event, command string) *orderedjson.Object {
+	hook := orderedjson.NewObject()
+	hook.Set("type", "command")
+	hook.Set("command", command)
+	entry := orderedjson.NewObject()
 	if event == "Notification" {
-		entry["matcher"] = "permission_prompt"
+		entry.Set("matcher", "permission_prompt")
 	}
+	entry.Set("hooks", []any{hook})
 	return entry
 }
 
-func agrHookState(command string) string {
+// agrHookState returns the agr state a hook command reports ("" for none),
+// and whether it calls agr itself rather than through a wrapper script whose
+// name starts with agr (agr-hook.sh status blocked).
+func agrHookState(command string) (string, bool) {
 	parts := strings.Fields(command)
 	for index, part := range parts {
 		part = strings.Trim(part, "\"'")
-		if part != "agr" && !strings.HasSuffix(part, "/agr") {
+		base := part[strings.LastIndex(part, "/")+1:]
+		direct := base == "agr"
+		if !direct && !strings.HasPrefix(base, "agr-") {
 			continue
 		}
 		stateIndex := index + 1
 		if stateIndex+1 < len(parts) && parts[stateIndex] == "agent" {
 			switch parts[stateIndex+1] {
 			case "start":
-				return "agent-start"
+				return "agent-start", direct
 			case "end":
-				return "agent-end"
+				return "agent-end", direct
 			}
 		}
 		if stateIndex < len(parts) && parts[stateIndex] == "status" {
 			stateIndex++
 		}
 		if stateIndex >= len(parts) {
-			return ""
+			continue
 		}
 		switch parts[stateIndex] {
 		case "active", "blocked", "completed":
-			return parts[stateIndex]
+			return parts[stateIndex], direct
 		}
 	}
-	return ""
+	return "", false
 }

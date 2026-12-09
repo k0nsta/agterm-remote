@@ -3,6 +3,9 @@ package remote
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -10,6 +13,7 @@ import (
 
 func TestMergeHooksTable(t *testing.T) {
 	t.Helper()
+	hookJSON := func(args string) string { return encodedHook(t, args) }
 	tests := []struct {
 		name        string
 		existing    string
@@ -22,12 +26,12 @@ func TestMergeHooksTable(t *testing.T) {
 			wantChanged: true,
 			checks: []string{
 				`"UserPromptSubmit"`,
-				`$HOME/.local/bin/agr status active --blink`,
-				`$HOME/.local/bin/agr status blocked`,
+				hookJSON("status active --blink"),
+				hookJSON("status blocked"),
 				`"SessionStart"`,
-				`$HOME/.local/bin/agr agent start`,
+				hookJSON("agent start"),
 				`"SessionEnd"`,
-				`$HOME/.local/bin/agr agent end`,
+				hookJSON("agent end"),
 			},
 		},
 		{
@@ -68,6 +72,7 @@ func TestMergeHooksTable(t *testing.T) {
 
 func TestMergeHooksReplacesLegacyCommands(t *testing.T) {
 	t.Helper()
+	hookJSON := func(args string) string { return encodedHook(t, args) }
 	legacy := `{
   "hooks": {
     "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "$HOME/.local/bin/agr active --blink"}]}],
@@ -86,8 +91,8 @@ func TestMergeHooksReplacesLegacyCommands(t *testing.T) {
 	if bytes.Contains(got, []byte("/agr active")) || bytes.Contains(got, []byte("/agr blocked")) || bytes.Contains(got, []byte("/agr completed")) {
 		t.Fatalf("MergeHooks() left a legacy command:\n%s", got)
 	}
-	if bytes.Count(got, []byte("$HOME/.local/bin/agr status active --blink")) != 2 {
-		t.Fatalf("MergeHooks() active command count = %d, want 2", bytes.Count(got, []byte("$HOME/.local/bin/agr status active --blink")))
+	if n := bytes.Count(got, []byte(hookJSON("status active --blink"))); n != 2 {
+		t.Fatalf("MergeHooks() active command count = %d, want 2", n)
 	}
 }
 
@@ -128,6 +133,7 @@ func TestMergeHooksEmptyInput(t *testing.T) {
 
 func TestMergeHooksKeepsOneSessionEndHook(t *testing.T) {
 	t.Helper()
+	hookJSON := func(args string) string { return encodedHook(t, args) }
 	existing := `{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"/usr/local/bin/agr agent end"}]}]}}`
 	got, _, err := MergeHooks([]byte(existing))
 	if err != nil {
@@ -136,7 +142,75 @@ func TestMergeHooksKeepsOneSessionEndHook(t *testing.T) {
 	if n := strings.Count(string(got), "agent end"); n != 1 {
 		t.Fatalf("MergeHooks() has %d agent end hooks, want the old one repointed:\n%s", n, got)
 	}
-	if !strings.Contains(string(got), "$HOME/.local/bin/agr agent end") {
+	if !strings.Contains(string(got), hookJSON("agent end")) {
 		t.Fatalf("MergeHooks() kept the old agr path:\n%s", got)
+	}
+}
+
+// encodedHook is agr's hook line for ARGS as it appears inside the JSON file.
+func encodedHook(t *testing.T, args string) string {
+	t.Helper()
+	encoded, err := json.Marshal(agrHookCommand(args))
+	if err != nil {
+		t.Fatalf("encode hook: %v", err)
+	}
+	return strings.Trim(string(encoded), `"`)
+}
+
+func TestMergeHooksKeepsTheFileKeyOrder(t *testing.T) {
+	t.Helper()
+	existing := "{\n  \"zeta\": true,\n  \"model\": \"opus\",\n  \"hooks\": {\n    \"Stop\": [],\n    \"Other\": []\n  },\n  \"alpha\": 1.0\n}\n"
+	got, _, err := MergeHooks([]byte(existing))
+	if err != nil {
+		t.Fatalf("MergeHooks() error = %v", err)
+	}
+	text := string(got)
+	order := []string{`"zeta"`, `"model"`, `"hooks"`, `"Stop"`, `"Other"`, `"UserPromptSubmit"`, `"alpha": 1.0`}
+	last := -1
+	for _, key := range order {
+		at := strings.Index(text, key)
+		if at <= last {
+			t.Fatalf("key %s out of order (at %d after %d):\n%s", key, at, last, text)
+		}
+		last = at
+	}
+}
+
+func TestMergeHooksLeavesAWrapperScriptAlone(t *testing.T) {
+	t.Helper()
+	existing := `{"hooks":{"Notification":[{"matcher":"permission_prompt","hooks":[{"type":"command","command":"$HOME/.claude/hooks/agr-hook.sh status blocked"}]}]}}`
+	got, _, err := MergeHooks([]byte(existing))
+	if err != nil {
+		t.Fatalf("MergeHooks() error = %v", err)
+	}
+	if n := strings.Count(string(got), "status blocked"); n != 1 {
+		t.Fatalf("Notification has %d blocked hooks, want only the wrapper:\n%s", n, got)
+	}
+	if !strings.Contains(string(got), "agr-hook.sh status blocked") {
+		t.Fatalf("the wrapper was rewritten:\n%s", got)
+	}
+}
+
+func TestAgrHookCommandExitsQuietlyWithoutAgr(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	run := func() (string, error) {
+		command := exec.Command("sh", "-c", agrHookCommand("status active --blink"))
+		command.Env = append(os.Environ(), "HOME="+home)
+		out, err := command.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run(); err != nil || out != "" {
+		t.Fatalf("hook without agr: err = %v, output %q; want a silent exit 0", err, out)
+	}
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "agr"), []byte("#!/bin/sh\necho \"ran $*\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(); err != nil || out != "ran status active --blink\n" {
+		t.Fatalf("hook with agr: err = %v, output %q", err, out)
 	}
 }
