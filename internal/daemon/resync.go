@@ -107,6 +107,7 @@ func (d *Daemon) resyncHost(ctx context.Context, host string) {
 	for _, session := range sessions {
 		live[session.Name] = session
 	}
+	d.reopenStuck(ctx, host, bindingsForHost, live)
 	leftUp, known := d.leftUp(d.hostKey(host))
 	now := time.Now()
 	for _, binding := range bindingsForHost {

@@ -190,7 +190,7 @@ func newApplication() *application {
 		app.labeler = control
 	}
 	app.daemon = daemon.New(daemon.Config{
-		Dirs: dirs, UI: control, Remote: remoteRunner, Events: control,
+		Dirs: dirs, UI: control, Panes: control, Remote: remoteRunner, Events: control,
 		Rows: control, Sink: status, Supervisors: bridgeFactory{}, Bindings: store,
 		Ctl: control, Authorizer: proxy.NewPolicy(control, store), ProxyStore: store,
 		Rewriter: &proxy.Rewriter{Agr: stableAgr(), Root: dirs.Proxy(), Sessions: remoteRunner, Binds: store, PageSize: pageSize},

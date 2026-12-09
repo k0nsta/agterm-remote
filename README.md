@@ -309,7 +309,10 @@ agr run <host> [--cwd <dir>] -- make test                   # one-shot ssh -t, e
 ### After the host reboots
 
 A reboot ends every remote session; `agr open <host> <name>` brings each one
-back. The host remembers where the session worked and, when Claude was running,
+back. When the host returns, the daemon does it for you: a row still waiting on
+a session the host no longer runs (a mosh client waits for its server forever)
+is restarted, which runs its `agr open` again. A hidden split is shown for a
+moment while it restarts. The host remembers where the session worked and, when Claude was running,
 its conversation, so the new session starts in that directory with
 `claude --resume <id>`:
 

@@ -105,6 +105,20 @@ func (c *Ctl) HudClose(ctx context.Context, row string) error {
 	return err
 }
 
+// RestartPane replaces one pane's shell and runs its foreground program again.
+func (c *Ctl) RestartPane(ctx context.Context, row, paneID string) error {
+	return c.run.Run(ctx, c.path, "session", "restart", "--target", row, "--pane-id", paneID, "--socket", c.sock)
+}
+
+// SplitVisibility shows or hides a row's split.
+func (c *Ctl) SplitVisibility(ctx context.Context, row string, visible bool) error {
+	state := "off"
+	if visible {
+		state = "on"
+	}
+	return c.run.Run(ctx, c.path, "session", "split", "visibility", state, "--target", row, "--socket", c.sock)
+}
+
 // Rename changes the display name of an agterm row.
 func (c *Ctl) Rename(ctx context.Context, row, name string) error {
 	return c.run.Run(ctx, c.path, "session", "rename", name, "--target", row, "--socket", c.sock)
