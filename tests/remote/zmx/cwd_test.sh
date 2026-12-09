@@ -47,7 +47,9 @@ assert_eq api "$label" 'background retry labels the parent too'
 
 # /proc exists only on Linux; elsewhere cwd answers with an empty line so the
 # Mac falls back to the remote home.
-output=$(run_agr cwd child)
+expected=
+[ ! -d /proc/self ] || expected=$work_physical
+output=$(settled_cwd child "$expected")
 assert_eq "agr${tab}@VERSION@" "$(printf '%s\n' "$output" | sed -n '1p')" 'cwd prints the handshake header'
 if [ -d /proc/self ]; then
 	assert_eq "$work_physical" "$(printf '%s\n' "$output" | sed -n '2p')" 'cwd reads the session process cwd from /proc'
