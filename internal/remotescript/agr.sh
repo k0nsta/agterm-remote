@@ -9,7 +9,7 @@ have() {
 
 usage() {
 	printf '%s\n' "agr $AGR_VERSION — remote session bridge" >&2
-	printf '%s\n' "usage: agr {attach|sessions|remembered|cwd|reap|paste-put|status|agent|ctl|--version} ..." >&2
+	printf '%s\n' "usage: agr {attach|sessions|remembered|cwd|reap|paste-put|status|agent|sent-files|ctl|--version} ..." >&2
 	exit "${1:-2}"
 }
 
@@ -340,6 +340,111 @@ remember_agent() {
 	valid_conversation "$id" || return 0
 	! moved_on "$1" "$id" || return 0
 	remember "$1" claude_session "$id"
+	return 0
+}
+
+# sent_files is Claude Code's PostToolUse hook for SendUserFile, the tool that
+# sends files to the user's Claude apps: in a remote row the terminal shows only
+# their paths, so the files are also shown as a page on the Mac. One file opens
+# as its own kind of page; several open as one page, images inline. Shipping
+# them can take seconds, so it runs in the background and Claude never waits.
+sent_files() {
+	read_hook_input
+	[ "${AGTERM_SOCKET:-}" = agr-proxy ] && [ -n "${AGTERM_SESSION_ID:-}" ] || return 0
+	have python3 || return 0
+	sent_dir=$(mktemp -d "${TMPDIR:-/tmp}/agr-sent.XXXXXX") || return 0
+	sent_py='
+import base64, html, json, os, sys
+
+IMAGES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
+MARKDOWN = ("md", "markdown")
+PAGES = ("html", "htm")
+BUDGET = 30 << 20  # under the bridge limit for one call
+TEXT_LIMIT = 256 << 10
+
+try:
+    data = json.loads(sys.stdin.read() or "{}")
+except ValueError:
+    sys.exit(0)
+tool = data.get("tool_input") or {}
+files = [f for f in tool.get("files") or [] if isinstance(f, str) and os.path.isfile(f)]
+caption = tool.get("caption") if isinstance(tool.get("caption"), str) else ""
+if not files:
+    sys.exit(0)
+
+def ext(path):
+    return os.path.splitext(path)[1].lstrip(".").lower()
+
+def text_of(path):
+    with open(path, "rb") as handle:
+        raw = handle.read(TEXT_LIMIT + 1)
+    try:
+        text = raw[:TEXT_LIMIT].decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return text + ("\n…" if len(raw) > TEXT_LIMIT else "")
+
+if len(files) == 1:
+    path, kind = files[0], ext(files[0])
+    if kind in IMAGES:
+        option = "--image"
+    elif kind in MARKDOWN:
+        option = "--markdown"
+    elif kind in PAGES:
+        option = "--html"
+    elif text_of(path) is not None:
+        option = "--text"
+    else:
+        sys.exit(0)
+    print(option)
+    print(path)
+    sys.exit(0)
+
+parts, skipped, used = [], [], 0
+for path in files:
+    name = html.escape(os.path.basename(path))
+    kind = ext(path)
+    if kind in IMAGES:
+        size = os.path.getsize(path) * 4 // 3
+        if used + size > BUDGET:
+            skipped.append(path)
+            continue
+        used += size
+        with open(path, "rb") as handle:
+            encoded = base64.b64encode(handle.read()).decode("ascii")
+        parts.append("<section><h2>%s</h2><img alt=\"%s\" src=\"data:%s;base64,%s\"></section>" % (name, name, IMAGES[kind], encoded))
+        continue
+    text = text_of(path)
+    if text is None or used + len(text) > BUDGET:
+        skipped.append(path)
+        continue
+    used += len(text)
+    parts.append("<section><h2>%s</h2><pre>%s</pre></section>" % (name, html.escape(text)))
+if skipped:
+    parts.append("<section><h2>Not shown</h2><pre>%s</pre></section>" % html.escape("\n".join(skipped)))
+
+page = os.path.join(sys.argv[1], "sent.html")
+with open(page, "w", encoding="utf-8") as handle:
+    handle.write("""<!doctype html><html><head><meta charset="utf-8"><title>%s</title><style>
+:root { color-scheme: light dark; }
+body { font: 14px -apple-system, system-ui, sans-serif; margin: 0 auto; padding: 16px 24px; max-width: 1600px; }
+h1 { font-size: 18px; } h2 { font-size: 13px; opacity: .7; margin: 24px 0 8px; }
+img { max-width: 100%%; border: 1px solid rgba(127,127,127,.3); }
+pre { white-space: pre-wrap; padding: 12px; border: 1px solid rgba(127,127,127,.3); }
+</style></head><body><h1>%s</h1>%s</body></html>""" % (html.escape(caption or "Sent files"), html.escape(caption or "%d files" % len(files)), "".join(parts)))
+print("--html")
+print(page)
+'
+	if ! sent_args=$(printf '%s' "$hook_input" | python3 -c "$sent_py" "$sent_dir") || [ -z "$sent_args" ]; then
+		rm -rf "$sent_dir"
+		return 0
+	fi
+	sent_option=$(printf '%s\n' "$sent_args" | sed -n '1p')
+	sent_path=$(printf '%s\n' "$sent_args" | sed -n '2p')
+	(
+		"$0" ctl session overlay open "$sent_option" "$sent_path" --target "$AGTERM_SESSION_ID" --pane "${AGTERM_PANE:-left}"
+		rm -rf "$sent_dir"
+	) </dev/null >/dev/null 2>&1 &
 	return 0
 }
 
@@ -1261,6 +1366,10 @@ dispatch() {
 				zmx) zmx_status "$state" "$@" ;;
 				*) exit 2 ;;
 			esac
+			;;
+		sent-files)
+			sent_files
+			exit 0
 			;;
 		ctl)
 			ctl "$@"

@@ -74,7 +74,9 @@ user sessions. Under tmux, `open` also sets the server's `Ms` clipboard
 capability so copy-mode selections reach the Mac clipboard over mosh, which
 forwards OSC 52 only for selection `c`; clients attached earlier must
 re-attach. `install` also installs the Claude Code hooks; other agents can
-call the remote status entry point from their own hooks.
+call the remote status entry point from their own hooks. Files Claude sends to
+your Claude apps (its SendUserFile tool) also open as a page over the row: one
+file as its own kind of page, several as one page with the images inline.
 
 ```text
 Mac: agterm ← agr daemon ← per-host receiver ← ssh -N -R

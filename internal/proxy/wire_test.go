@@ -27,7 +27,7 @@ func TestDecodeHeader(t *testing.T) {
 		{name: "version", line: `{"cmd":"ctl","v":2,"session":"api"}`, wantErr: "version"},
 		{name: "not json", line: `nope`, wantErr: "bad request header"},
 		{name: "nine files", line: `{"cmd":"ctl","v":1,"session":"api","files":[1,1,1,1,1,1,1,1,1]}`, wantErr: "too many files"},
-		{name: "files over total", line: `{"cmd":"ctl","v":1,"session":"api","files":[8000000,8000000]}`, wantErr: "exceed"},
+		{name: "files over total", line: `{"cmd":"ctl","v":1,"session":"api","files":[20000000,20000000]}`, wantErr: "exceed"},
 		{name: "negative file", line: `{"cmd":"ctl","v":1,"session":"api","files":[-1]}`, wantErr: "invalid file size"},
 		{name: "stdin over limit", line: `{"cmd":"ctl","v":1,"session":"api","stdin":1048577}`, wantErr: "stdin"},
 		{name: "stdin at limit", line: `{"cmd":"ctl","v":1,"session":"api","stdin":1048576}`},

@@ -214,3 +214,33 @@ func TestAgrHookCommandExitsQuietlyWithoutAgr(t *testing.T) {
 		t.Fatalf("hook with agr: err = %v, output %q", err, out)
 	}
 }
+
+func TestMergeHooksShowsSentFiles(t *testing.T) {
+	t.Helper()
+	existing := `{"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"$HOME/.local/bin/agr status active --blink"}]}]}}`
+	got, changed, err := MergeHooks([]byte(existing))
+	if err != nil || !changed {
+		t.Fatalf("MergeHooks() = changed %v, error %v", changed, err)
+	}
+	var settings struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(got, &settings); err != nil {
+		t.Fatal(err)
+	}
+	entries := settings.Hooks["PostToolUse"]
+	if len(entries) != 2 || entries[0].Matcher != "" || entries[1].Matcher != "SendUserFile" {
+		t.Fatalf("PostToolUse = %+v, want the active hook for every tool and sent-files for SendUserFile", entries)
+	}
+	if entries[1].Hooks[0].Command != agrHookCommand("sent-files") {
+		t.Fatalf("sent-files command = %q", entries[1].Hooks[0].Command)
+	}
+	if _, again, err := MergeHooks(got); err != nil || again {
+		t.Fatalf("second MergeHooks() = changed %v, error %v; want no change", again, err)
+	}
+}
