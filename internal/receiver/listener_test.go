@@ -566,7 +566,7 @@ func TestListenerCtlRefusals(t *testing.T) {
 		{name: "unknown session", header: ctlHeader("api", nil, 0), found: false, want: "no binding for session api"},
 		{name: "too many files", header: ctlHeader("api", []int{1, 1, 1, 1, 1, 1, 1, 1, 1}, 0), found: true, want: "too many files"},
 		{name: "stdin limit", header: ctlHeader("api", nil, 2<<20), found: true, want: "stdin"},
-		{name: "files limit", header: ctlHeader("api", []int{6 << 20, 6 << 20}, 0), found: true, want: "exceed"},
+		{name: "files limit", header: ctlHeader("api", []int{20 << 20, 20 << 20}, 0), found: true, want: "exceed"},
 		{name: "nil sink", header: ctlHeader("api", nil, 0), found: true, nilCtl: true, want: "not available"},
 	}
 	for _, test := range tests {
