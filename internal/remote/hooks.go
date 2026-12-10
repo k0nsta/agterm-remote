@@ -21,6 +21,9 @@ const skillWriteScript = `d="$HOME/.claude/skills/agr"; t="$d/SKILL.md"; if [ -e
 
 const agrHookPath = "$HOME/.local/bin/agr"
 
+// sentFilesTool is Claude Code's tool that sends files to the user's apps.
+const sentFilesTool = "SendUserFile"
+
 // agrHookCommand is the hook line for `agr ARGS`. It exits 0 where the host
 // script is not installed: ~/.claude is often synced between machines, and a
 // Mac or a host without agr must not report a failing hook on every prompt.
@@ -57,21 +60,24 @@ func MergeHooks(existing []byte) (merged []byte, changed bool, err error) {
 	}
 
 	for _, wanted := range []struct {
-		event string
-		state string
-		args  string
+		event   string
+		matcher string
+		state   string
+		args    string
 	}{
 		{event: "UserPromptSubmit", state: "active", args: "status active --blink"},
 		{event: "PostToolUse", state: "active", args: "status active --blink"},
-		{event: "Notification", state: "blocked", args: "status blocked"},
+		{event: "Notification", matcher: "permission_prompt", state: "blocked", args: "status blocked"},
 		{event: "Stop", state: "completed", args: "status completed --auto-reset"},
 		// SessionStart and SessionEnd tell the host when the agent runs, so a
 		// session recreated after a reboot resumes it, and only while it ran.
 		{event: "SessionStart", state: "agent-start", args: "agent start"},
 		{event: "SessionEnd", state: "agent-end", args: "agent end"},
+		// Files Claude sends to the user's apps are shown on the Mac too.
+		{event: "PostToolUse", matcher: sentFilesTool, state: "sent-files", args: "sent-files"},
 	} {
 		var didChange bool
-		didChange, err = mergeHookEvent(hookConfig, wanted.event, wanted.state, agrHookCommand(wanted.args))
+		didChange, err = mergeHookEvent(hookConfig, wanted.event, wanted.matcher, wanted.state, agrHookCommand(wanted.args))
 		if err != nil {
 			return nil, false, err
 		}
@@ -85,10 +91,10 @@ func MergeHooks(existing []byte) (merged []byte, changed bool, err error) {
 	return append(formatted, '\n'), changed, nil
 }
 
-func mergeHookEvent(config *orderedjson.Object, event, state, wantCommand string) (bool, error) {
+func mergeHookEvent(config *orderedjson.Object, event, matcher, state, wantCommand string) (bool, error) {
 	value, exists := config.Get(event)
 	if !exists || value == nil {
-		config.Set(event, []any{canonicalHookEntry(event, wantCommand)})
+		config.Set(event, []any{canonicalHookEntry(matcher, wantCommand)})
 		return true, nil
 	}
 	bucket, ok := value.([]any)
@@ -123,9 +129,9 @@ func mergeHookEvent(config *orderedjson.Object, event, state, wantCommand string
 				continue
 			}
 			found = true
-			if event == "Notification" {
-				if matcher, _ := entry.Get("matcher"); matcher != "permission_prompt" {
-					entry.Set("matcher", "permission_prompt")
+			if matcher != "" {
+				if got, _ := entry.Get("matcher"); got != matcher {
+					entry.Set("matcher", matcher)
 					changed = true
 				}
 			}
@@ -138,19 +144,19 @@ func mergeHookEvent(config *orderedjson.Object, event, state, wantCommand string
 		}
 	}
 	if !found {
-		config.Set(event, append(bucket, canonicalHookEntry(event, wantCommand)))
+		config.Set(event, append(bucket, canonicalHookEntry(matcher, wantCommand)))
 		changed = true
 	}
 	return changed, nil
 }
 
-func canonicalHookEntry(event, command string) *orderedjson.Object {
+func canonicalHookEntry(matcher, command string) *orderedjson.Object {
 	hook := orderedjson.NewObject()
 	hook.Set("type", "command")
 	hook.Set("command", command)
 	entry := orderedjson.NewObject()
-	if event == "Notification" {
-		entry.Set("matcher", "permission_prompt")
+	if matcher != "" {
+		entry.Set("matcher", matcher)
 	}
 	entry.Set("hooks", []any{hook})
 	return entry
@@ -169,6 +175,9 @@ func agrHookState(command string) (string, bool) {
 			continue
 		}
 		stateIndex := index + 1
+		if stateIndex < len(parts) && parts[stateIndex] == "sent-files" {
+			return "sent-files", direct
+		}
 		if stateIndex+1 < len(parts) && parts[stateIndex] == "agent" {
 			switch parts[stateIndex+1] {
 			case "start":

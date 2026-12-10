@@ -50,6 +50,7 @@ The command is `agtermctl session overlay open` (there is no top-level `overlay`
   `--size-percent` / `--width` / `--height`; `session overlay resize` changes it later. Elsewhere it fills your pane
   and a size is ignored with a warning.
 - Refused from a host: `--persistent`, `--navigation`. `--follow` and `--follow-file` are ignored with a warning.
+- Files you send with SendUserFile already open as a page here; do not open them again.
 - A page behind a login (a claude.ai artifact) opens signed out. Show its HTML with `--html` instead, or give the user the link.
 
 ## Row line, tint and companions

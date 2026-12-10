@@ -17,7 +17,7 @@ const (
 	Version  = 1
 	MaxFiles = 8
 	// MaxFilesTotal bounds the bytes of all files together.
-	MaxFilesTotal = 8 << 20
+	MaxFilesTotal = 32 << 20
 	MaxStdin      = 1 << 20
 	// frameChunk caps one o/e frame so a large write never becomes a single
 	// huge frame.
