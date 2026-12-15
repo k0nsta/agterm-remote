@@ -339,6 +339,7 @@ func (c *Ctl) TreeRows(ctx context.Context) ([]TreeRow, error) {
 type treeWorkspace struct {
 	ID       string    `json:"id"`
 	Name     string    `json:"name"`
+	Root     bool      `json:"root"`
 	Sessions []TreeRow `json:"sessions"`
 }
 
@@ -388,6 +389,8 @@ func (c *Ctl) treeSessions(ctx context.Context) ([]TreeRow, error) {
 type Workspace struct {
 	ID   string
 	Name string
+	// Root is agterm's top-level slot for rows in no workspace; it has no name.
+	Root bool
 	Rows []string
 }
 
@@ -403,7 +406,7 @@ func (c *Ctl) Workspaces(ctx context.Context) ([]Workspace, error) {
 		for _, session := range workspace.Sessions {
 			rows = append(rows, session.ID)
 		}
-		workspaces = append(workspaces, Workspace{ID: workspace.ID, Name: workspace.Name, Rows: rows})
+		workspaces = append(workspaces, Workspace{ID: workspace.ID, Name: workspace.Name, Root: workspace.Root, Rows: rows})
 	}
 	return workspaces, nil
 }

@@ -365,3 +365,22 @@ func TestNewRejectsAnInvalidRow(t *testing.T) {
 		t.Fatalf("New() error = %v, want invalid session-id", err)
 	}
 }
+
+func TestNewLabelsUnnamedWorkspaces(t *testing.T) {
+	t.Helper()
+	f := newNewFixture(t, picked(t, "myhost"), picked(t, "a1"), picked(t, "W3"))
+	f.deps.Workspaces = &workspacesFake{items: []agterm.Workspace{
+		{ID: "W2", Name: "myhost - tools", Rows: []string{"row-1"}},
+		{ID: "W3", Name: "", Root: true},
+		{ID: "W4", Name: " "},
+	}}
+	if err := New(context.Background(), "row-1", f.deps); err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	if got, want := labels(t, f.picker.items[2]), []string{"myhost - tools", rootWorkspaceLabel, "unnamed workspace"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("workspace picker = %v, want %v", got, want)
+	}
+	if want := []agterm.NewRow{{Name: "a1", Workspace: "W3"}}; !reflect.DeepEqual(f.opener.rows, want) {
+		t.Fatalf("NewRow() = %#v, want %#v", f.opener.rows, want)
+	}
+}
