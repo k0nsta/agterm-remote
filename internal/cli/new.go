@@ -232,6 +232,9 @@ func expandStart(command, name string) string {
 	return strings.ReplaceAll(command, "{name}", name)
 }
 
+// rootWorkspaceLabel names agterm's top-level slot, for rows in no workspace.
+const rootWorkspaceLabel = "no workspace (top level)"
+
 // pickWorkspace offers the window's workspaces, the row's own first; keeping
 // it places the new row right after row, and a typed name reuses or creates
 // the workspace of that name.
@@ -250,7 +253,15 @@ func pickWorkspace(ctx context.Context, row, name string, deps NewDependencies) 
 	}
 	items := make([]agterm.PickItem, 0, len(workspaces))
 	for _, workspace := range workspaces {
-		item := agterm.PickItem{ID: workspace.ID, Label: workspace.Name}
+		// agterm's picker refuses an empty label, and the top-level slot has no name.
+		label := workspace.Name
+		switch {
+		case workspace.Root:
+			label = rootWorkspaceLabel
+		case strings.TrimSpace(label) == "":
+			label = "unnamed workspace"
+		}
+		item := agterm.PickItem{ID: workspace.ID, Label: label}
 		if workspace.ID == current {
 			item.Subtitle = "current"
 			items = append([]agterm.PickItem{item}, items...)
