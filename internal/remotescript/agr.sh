@@ -441,10 +441,29 @@ print(page)
 	fi
 	sent_option=$(printf '%s\n' "$sent_args" | sed -n '1p')
 	sent_path=$(printf '%s\n' "$sent_args" | sed -n '2p')
-	(
-		"$0" ctl session overlay open "$sent_option" "$sent_path" --target "$AGTERM_SESSION_ID" --pane "${AGTERM_PANE:-left}"
-		rm -rf "$sent_dir"
-	) </dev/null >/dev/null 2>&1 &
+	# Claude Code ends the hook's process group once the hook returns, so the
+	# call runs in a session of its own, and the hook returns only once it is
+	# there. A failure goes to the log, not to Claude.
+	sent_log=$HOME/.cache/agr/sent-files.log
+	mkdir -p "${sent_log%/*}"
+	sent_detach='
+import os, sys
+ready, told = os.pipe()
+if os.fork() == 0:
+    os.close(ready)
+    os.setsid()
+    os.close(told)
+    os.execvp(sys.argv[1], sys.argv[1:])
+os.close(told)
+os.read(ready, 1)
+'
+	# shellcheck disable=SC2016
+	python3 -c "$sent_detach" sh -c '
+		if ! "$1" ctl session overlay open "$2" "$3" --target "$4" --pane "$5" >/dev/null 2>>"$7"; then
+			printf "%s: the page for %s did not open\n" "$(date)" "$3" >>"$7"
+		fi
+		rm -rf "$6"
+	' sh "$0" "$sent_option" "$sent_path" "$AGTERM_SESSION_ID" "${AGTERM_PANE:-left}" "$sent_dir" "$sent_log" </dev/null >/dev/null 2>&1
 	return 0
 }
 
