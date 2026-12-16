@@ -24,7 +24,17 @@ printf '# Checklist\n\n- header & footer\n' > "$notes"
 hook() { # hook FILE...: the PostToolUse input of SendUserFile for FILEs
 	files=
 	for file in "$@"; do files="$files${files:+,}\"$file\""; done
-	printf '{"tool_name":"SendUserFile","tool_input":{"files":[%s],"caption":"Review <pairs>"}}' "$files" | run_agr sent-files
+	# Like Claude Code, end the hook's process group as soon as the hook returns.
+	printf '{"tool_name":"SendUserFile","tool_input":{"files":[%s],"caption":"Review <pairs>"}}' "$files" |
+		python3 -c '
+import os, signal, subprocess, sys
+hook = subprocess.Popen(sys.argv[1:], start_new_session=True)
+hook.wait()
+try:
+    os.killpg(hook.pid, signal.SIGKILL)
+except ProcessLookupError:
+    pass
+' "$REMOTE_SCRIPT" sent-files
 }
 
 # wait_call N: the bridge got its Nth connection (the hook ships in the background).
@@ -32,7 +42,7 @@ wait_call() {
 	tries=0
 	until [ "$(cat "$CTL_DIR/conns" 2>/dev/null || echo 0)" -ge "$1" ] && [ -s "$CTL_DIR/header" ]; do
 		tries=$((tries + 1))
-		[ "$tries" -lt 100 ] || { printf 'no bridge call %s\n' "$1" >&2; exit 1; }
+		[ "$tries" -lt 100 ] || { printf 'no bridge call %s\n' "$1" >&2; cat "$HOME/.cache/agr/sent-files.log" >&2 2>/dev/null; exit 1; }
 		sleep 0.1
 	done
 }
